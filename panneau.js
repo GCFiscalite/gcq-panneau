@@ -1,0 +1,223 @@
+/* Panneau Outlook « Questions de l'agent » (GC Fiscalité Plus, 2026-12-05).
+ * Lit dans le courriel la propriété du complément posée par l'agent (adresse de son
+ * serveur, code et jeton des questions), affiche les questions et enregistre les
+ * réponses par l'API /gcq/v1 de l'agent. Aucun texte n'est inséré en HTML brut :
+ * tout passe par textContent. */
+(function () {
+  "use strict";
+  var LETTRES = "ABCDEFGHIJ";
+  var courant = null;        // {url, code, jeton}
+  var tour = 0;              // garde contre les réponses tardives d'un autre courriel
+  var qui = "";
+
+  function el(tag, attrs, enfants) {
+    var e = document.createElement(tag);
+    Object.keys(attrs || {}).forEach(function (k) {
+      if (k === "texte") e.textContent = attrs[k];
+      else if (k === "classe") e.className = attrs[k];
+      else if (k === "clic") e.addEventListener("click", attrs[k]);
+      else e.setAttribute(k, attrs[k]);
+    });
+    (enfants || []).forEach(function (c) { if (c) e.appendChild(c); });
+    return e;
+  }
+
+  function app() { return document.getElementById("app"); }
+
+  function afficher(noeuds) {
+    var a = app();
+    while (a.firstChild) a.removeChild(a.firstChild);
+    noeuds.forEach(function (n) { if (n) a.appendChild(n); });
+  }
+
+  function message(texte, classe) {
+    return el("p", { classe: "msg " + (classe || ""), texte: texte });
+  }
+
+  function appel(chemin, methode, corps) {
+    var opts = { method: methode, cache: "no-store",
+                 headers: { "ngrok-skip-browser-warning": "1" } };
+    if (corps) {
+      opts.headers["Content-Type"] = "application/json";
+      opts.body = JSON.stringify(corps);
+    }
+    return fetch(courant.url + chemin, opts).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        return { statut: r.status, json: j };
+      });
+    });
+  }
+
+  function charger() {
+    tour += 1;
+    var monTour = tour;
+    courant = null;
+    var item = Office.context.mailbox && Office.context.mailbox.item;
+    if (!item) {
+      afficher([el("p", { classe: "discret", texte: "Sélectionne un courriel." })]);
+      return;
+    }
+    afficher([el("p", { classe: "discret", texte: "Chargement…" })]);
+    item.loadCustomPropertiesAsync(function (res) {
+      if (monTour !== tour) return;
+      if (res.status !== Office.AsyncResultStatus.Succeeded) {
+        afficher([message("Impossible de lire ce courriel : " + (res.error && res.error.message), "err")]);
+        return;
+      }
+      var brut = res.value.get("gcq");
+      var info = null;
+      try { info = brut ? JSON.parse(brut) : null; } catch (e) { info = null; }
+      if (!info || !info.url || !/^(https:\/\/|http:\/\/127\.0\.0\.1:)/.test(info.url) || !info.code || !info.jeton) {
+        afficher([el("p", { classe: "discret",
+                            texte: "Aucune question de l'agent sur ce courriel." })]);
+        return;
+      }
+      courant = { url: info.url.replace(/\/+$/, ""), code: info.code, jeton: info.jeton };
+      rafraichir(monTour);
+    });
+  }
+
+  function rafraichir(monTour, avis) {
+    appel("/gcq/v1/etat?code=" + encodeURIComponent(courant.code) +
+          "&jeton=" + encodeURIComponent(courant.jeton), "GET")
+      .then(function (r) {
+        if (monTour !== tour) return;
+        if (r.statut === 200) return dessiner(r.json, avis);
+        if (r.statut === 404) {
+          afficher([el("p", { classe: "discret",
+                              texte: "Ces questions sont closes ou ont été retirées." })]);
+          return;
+        }
+        afficher([message((r.json && r.json.erreur) || ("Erreur " + r.statut), "err")]);
+      })
+      .catch(function () {
+        if (monTour !== tour) return;
+        afficher([message("L'agent qui a posé ces questions n'est pas joignable " +
+                          "(poste éteint ou agent arrêté). Réessaie plus tard.", "err"),
+                  el("button", { classe: "lien", texte: "Réessayer", clic: charger })]);
+      });
+  }
+
+  function envoyer(chemin, corps) {
+    var monTour = tour;
+    var boutons = document.querySelectorAll("button, textarea");
+    Array.prototype.forEach.call(boutons, function (b) { b.disabled = true; });
+    corps.code = courant.code;
+    corps.jeton = courant.jeton;
+    corps.qui = qui;
+    appel(chemin, "POST", corps)
+      .then(function (r) {
+        if (monTour !== tour) return;
+        var j = r.json || {};
+        if (j.etat) return dessiner(j.etat, j.ok ? null : { texte: j.message, classe: "err" });
+        afficher([message(j.erreur || j.message || ("Erreur " + r.statut), "err"),
+                  el("button", { classe: "lien", texte: "Revenir aux questions",
+                                 clic: function () { rafraichir(tour); } })]);
+      })
+      .catch(function () {
+        if (monTour !== tour) return;
+        afficher([message("Réponse non transmise : l'agent n'est pas joignable. " +
+                          "Réessaie plus tard.", "err"),
+                  el("button", { classe: "lien", texte: "Réessayer", clic: charger })]);
+      });
+  }
+
+  function texteReponse(q) {
+    var r = q.reponse;
+    if (!r) return "";
+    var t = (r.choix !== null && r.choix !== undefined && q.choix[r.choix] !== undefined)
+      ? q.choix[r.choix] : "";
+    if (t && r.texte) t += " ; précision : " + r.texte;
+    else if (!t) t = r.texte || "";
+    var par = (r.via || "").indexOf("panneau:") === 0 ? r.via.slice(8) : "";
+    return t + (par && par !== qui ? " (par " + par + ")" : "");
+  }
+
+  function carteQuestion(q, modifiable) {
+    var noeuds = [el("p", { classe: "q-texte", texte: q.id + ". " + q.texte })];
+    var rec = (typeof q.recommande === "number") ? q.choix[q.recommande] : null;
+    if (rec) {
+      noeuds.push(el("p", { classe: "rec" }, [
+        el("b", { texte: "Ma recommandation : " + rec + "." }),
+        document.createTextNode(q.pourquoi ? " " + q.pourquoi : "")]));
+    }
+    if (q.reponse) noeuds.push(el("p", { classe: "reponse", texte: "Ta réponse : " + texteReponse(q) }));
+    if (modifiable) {
+      var ordre = q.choix.map(function (_, i) { return i; });
+      if (typeof q.recommande === "number") {
+        ordre = [q.recommande].concat(ordre.filter(function (i) { return i !== q.recommande; }));
+      }
+      ordre.forEach(function (i) {
+        var classes = [];
+        if (i === q.recommande) classes.push("recommande");
+        if (q.reponse && q.reponse.choix === i) classes.push("choisi");
+        noeuds.push(el("button", {
+          classe: classes.join(" "),
+          texte: q.choix[i] + (i === q.recommande ? " (recommandé)" : ""),
+          clic: function () { envoyer("/gcq/v1/repondre", { cible: q.id, valeur: LETTRES[i] }); }
+        }));
+      });
+      var zone = el("textarea", { placeholder: q.reponse && q.reponse.choix !== null && q.reponse.choix !== undefined
+        ? "Précision pour l'agent (facultatif)" : "Autre réponse", "aria-label": "Texte" });
+      var aChoix = q.reponse && q.reponse.choix !== null && q.reponse.choix !== undefined;
+      noeuds.push(zone);
+      noeuds.push(el("div", { classe: "rangee" }, [
+        el("button", { texte: aChoix ? "Enregistrer la précision" : "Envoyer cette réponse",
+                       clic: function () {
+                         var t = zone.value.trim();
+                         if (!t) { zone.focus(); return; }
+                         envoyer("/gcq/v1/repondre", aChoix
+                           ? { cible: q.id, valeur: LETTRES[q.reponse.choix], texte: t, precision: true }
+                           : { cible: q.id, valeur: "AUTRE", texte: t });
+                       } }),
+        q.reponse ? el("button", { texte: "Annuler ma réponse",
+                                   clic: function () { envoyer("/gcq/v1/annuler", { cible: q.id }); } })
+                  : null]));
+    }
+    return el("div", { classe: "q" }, noeuds);
+  }
+
+  function dessiner(e, avis) {
+    var noeuds = [el("h1", { texte: "Questions de l'agent" }),
+                  el("p", { classe: "discret", texte: e.sujet || "" })];
+    if (avis && avis.texte) noeuds.push(message(avis.texte, avis.classe));
+    if (e.dernier_refus) noeuds.push(message("Dernière réponse non retenue : " + e.dernier_refus, "err"));
+    if (e.suite_lancee) {
+      noeuds.push(message("Réponses transmises : la préparation est lancée.", "ok"));
+    } else if (e.etat === "repondu") {
+      noeuds.push(message("Tout est répondu : la préparation démarre dans quelques minutes " +
+                          "(pas avant 2). Tu peux encore changer d'avis.", "ok"));
+    } else if (e.etat === "abandonne") {
+      noeuds.push(message("Noté : tu t'en occupes. Les questions seront retirées dans " +
+                          "quelques minutes.", "ok"));
+    }
+    (e.questions || []).forEach(function (q) { noeuds.push(carteQuestion(q, e.modifiable)); });
+    if (e.modifiable) {
+      var pied = [];
+      var sansReponse = (e.questions || []).some(function (q) {
+        return !q.reponse && typeof q.recommande === "number";
+      });
+      if (sansReponse) {
+        pied.push(el("button", { classe: "recommande", texte: "Accepter toutes mes recommandations",
+                                 clic: function () { envoyer("/gcq/v1/repondre", { cible: "TOUT", valeur: "REC" }); } }));
+      }
+      if (e.etat === "abandonne") {
+        pied.push(el("button", { texte: "Annuler « je m'en occupe »",
+                                 clic: function () { envoyer("/gcq/v1/annuler", { cible: "STOP" }); } }));
+      } else {
+        pied.push(el("button", { texte: "Je m'en occupe moi-même",
+                                 clic: function () { envoyer("/gcq/v1/repondre", { cible: "STOP", valeur: "AUTRE" }); } }));
+      }
+      noeuds.push(el("div", { classe: "pied" }, pied));
+    }
+    afficher(noeuds);
+  }
+
+  Office.onReady(function () {
+    try { qui = (Office.context.mailbox.userProfile.emailAddress || "").toLowerCase(); } catch (e) { qui = ""; }
+    try {
+      Office.context.mailbox.addHandlerAsync(Office.EventType.ItemChanged, charger);
+    } catch (e) { /* cellulaire : pas d'épinglage */ }
+    charger();
+  });
+})();

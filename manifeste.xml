@@ -1,0 +1,178 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<OfficeApp xmlns="http://schemas.microsoft.com/office/appforoffice/1.1"
+           xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+           xmlns:bt="http://schemas.microsoft.com/office/officeappbasictypes/1.0"
+           xmlns:mailappor="http://schemas.microsoft.com/office/mailappversionoverrides/1.0"
+           xsi:type="MailApp">
+  <Id>b85a4102-5495-4337-93bf-58d7b1c5f887</Id>
+  <Version>1.0.0.0</Version>
+  <ProviderName>GC Fiscalité Plus</ProviderName>
+  <DefaultLocale>fr-CA</DefaultLocale>
+  <DisplayName DefaultValue="Questions de l'agent"/>
+  <Description DefaultValue="Répondre aux questions de l'agent de courriel du cabinet."/>
+  <IconUrl DefaultValue="https://gcfiscalite.github.io/gcq-panneau/icone-64.png"/>
+  <HighResolutionIconUrl DefaultValue="https://gcfiscalite.github.io/gcq-panneau/icone-128.png"/>
+  <SupportUrl DefaultValue="https://gcfiscalite.github.io/gcq-panneau/"/>
+  <AppDomains>
+    <AppDomain>https://gcfiscalite.github.io</AppDomain>
+  </AppDomains>
+  <Hosts>
+    <Host Name="Mailbox"/>
+  </Hosts>
+  <Requirements>
+    <Sets>
+      <Set Name="Mailbox" MinVersion="1.1"/>
+    </Sets>
+  </Requirements>
+  <FormSettings>
+    <Form xsi:type="ItemRead">
+      <DesktopSettings>
+        <SourceLocation DefaultValue="https://gcfiscalite.github.io/gcq-panneau/panneau.html"/>
+        <RequestedHeight>300</RequestedHeight>
+      </DesktopSettings>
+    </Form>
+  </FormSettings>
+  <Permissions>ReadItem</Permissions>
+  <Rule xsi:type="RuleCollection" Mode="Or">
+    <Rule xsi:type="ItemIs" ItemType="Message" FormType="Read"/>
+  </Rule>
+  <DisableEntityHighlighting>false</DisableEntityHighlighting>
+
+  <VersionOverrides xmlns="http://schemas.microsoft.com/office/mailappversionoverrides" xsi:type="VersionOverridesV1_0">
+    <Requirements>
+      <bt:Sets DefaultMinVersion="1.3">
+        <bt:Set Name="Mailbox"/>
+      </bt:Sets>
+    </Requirements>
+    <Hosts>
+      <Host xsi:type="MailHost">
+        <DesktopFormFactor>
+          <ExtensionPoint xsi:type="MessageReadCommandSurface">
+            <OfficeTab id="TabDefault">
+              <Group id="gcqGroupe">
+                <Label resid="groupe"/>
+                <Control xsi:type="Button" id="gcqBouton">
+                  <Label resid="bouton"/>
+                  <Supertip>
+                    <Title resid="bouton"/>
+                    <Description resid="infobulle"/>
+                  </Supertip>
+                  <Icon>
+                    <bt:Image size="16" resid="i16"/>
+                    <bt:Image size="32" resid="i32"/>
+                    <bt:Image size="80" resid="i80"/>
+                  </Icon>
+                  <Action xsi:type="ShowTaskpane">
+                    <SourceLocation resid="page"/>
+                  </Action>
+                </Control>
+              </Group>
+            </OfficeTab>
+          </ExtensionPoint>
+        </DesktopFormFactor>
+      </Host>
+    </Hosts>
+    <Resources>
+      <bt:Images>
+        <bt:Image id="i16" DefaultValue="https://gcfiscalite.github.io/gcq-panneau/icone-16.png"/>
+        <bt:Image id="i32" DefaultValue="https://gcfiscalite.github.io/gcq-panneau/icone-32.png"/>
+        <bt:Image id="i80" DefaultValue="https://gcfiscalite.github.io/gcq-panneau/icone-80.png"/>
+      </bt:Images>
+      <bt:Urls>
+        <bt:Url id="page" DefaultValue="https://gcfiscalite.github.io/gcq-panneau/panneau.html"/>
+      </bt:Urls>
+      <bt:ShortStrings>
+        <bt:String id="groupe" DefaultValue="GC Fiscalité Plus"/>
+        <bt:String id="bouton" DefaultValue="Questions de l'agent"/>
+      </bt:ShortStrings>
+      <bt:LongStrings>
+        <bt:String id="infobulle" DefaultValue="Affiche les questions de l'agent sur ce courriel et enregistre tes réponses."/>
+      </bt:LongStrings>
+    </Resources>
+
+    <VersionOverrides xmlns="http://schemas.microsoft.com/office/mailappversionoverrides/1.1" xsi:type="VersionOverridesV1_1">
+      <Requirements>
+        <bt:Sets DefaultMinVersion="1.5">
+          <bt:Set Name="Mailbox"/>
+        </bt:Sets>
+      </Requirements>
+      <Hosts>
+        <Host xsi:type="MailHost">
+          <DesktopFormFactor>
+            <ExtensionPoint xsi:type="MessageReadCommandSurface">
+              <OfficeTab id="TabDefault">
+                <Group id="gcqGroupe">
+                  <Label resid="groupe"/>
+                  <Control xsi:type="Button" id="gcqBouton">
+                    <Label resid="bouton"/>
+                    <Supertip>
+                      <Title resid="bouton"/>
+                      <Description resid="infobulle"/>
+                    </Supertip>
+                    <Icon>
+                      <bt:Image size="16" resid="i16"/>
+                      <bt:Image size="32" resid="i32"/>
+                      <bt:Image size="80" resid="i80"/>
+                    </Icon>
+                    <Action xsi:type="ShowTaskpane">
+                      <SourceLocation resid="page"/>
+                      <SupportsPinning>true</SupportsPinning>
+                    </Action>
+                  </Control>
+                </Group>
+              </OfficeTab>
+            </ExtensionPoint>
+          </DesktopFormFactor>
+          <MobileFormFactor>
+            <ExtensionPoint xsi:type="MobileMessageReadCommandSurface">
+              <Group id="gcqGroupeMobile">
+                <Label resid="groupe"/>
+                <Control xsi:type="MobileButton" id="gcqBoutonMobile">
+                  <Label resid="bouton"/>
+                  <Icon xsi:type="bt:MobileIconList">
+                    <bt:Image size="25" scale="1" resid="m25"/>
+                    <bt:Image size="25" scale="2" resid="m50"/>
+                    <bt:Image size="25" scale="3" resid="m75"/>
+                    <bt:Image size="32" scale="1" resid="i32"/>
+                    <bt:Image size="32" scale="2" resid="m64"/>
+                    <bt:Image size="32" scale="3" resid="m96"/>
+                    <bt:Image size="48" scale="1" resid="m48"/>
+                    <bt:Image size="48" scale="2" resid="m96"/>
+                    <bt:Image size="48" scale="3" resid="m144"/>
+                  </Icon>
+                  <Action xsi:type="ShowTaskpane">
+                    <SourceLocation resid="page"/>
+                  </Action>
+                </Control>
+              </Group>
+            </ExtensionPoint>
+          </MobileFormFactor>
+        </Host>
+      </Hosts>
+      <Resources>
+        <bt:Images>
+          <bt:Image id="i16" DefaultValue="https://gcfiscalite.github.io/gcq-panneau/icone-16.png"/>
+          <bt:Image id="i32" DefaultValue="https://gcfiscalite.github.io/gcq-panneau/icone-32.png"/>
+          <bt:Image id="i80" DefaultValue="https://gcfiscalite.github.io/gcq-panneau/icone-80.png"/>
+          <bt:Image id="m25" DefaultValue="https://gcfiscalite.github.io/gcq-panneau/icone-25.png"/>
+          <bt:Image id="m48" DefaultValue="https://gcfiscalite.github.io/gcq-panneau/icone-48.png"/>
+          <bt:Image id="m50" DefaultValue="https://gcfiscalite.github.io/gcq-panneau/icone-50.png"/>
+          <bt:Image id="m64" DefaultValue="https://gcfiscalite.github.io/gcq-panneau/icone-64.png"/>
+          <bt:Image id="m75" DefaultValue="https://gcfiscalite.github.io/gcq-panneau/icone-75.png"/>
+          <bt:Image id="m96" DefaultValue="https://gcfiscalite.github.io/gcq-panneau/icone-96.png"/>
+          <bt:Image id="m144" DefaultValue="https://gcfiscalite.github.io/gcq-panneau/icone-144.png"/>
+        </bt:Images>
+        <bt:Urls>
+          <bt:Url id="page" DefaultValue="https://gcfiscalite.github.io/gcq-panneau/panneau.html"/>
+        </bt:Urls>
+        <bt:ShortStrings>
+          <bt:String id="groupe" DefaultValue="GC Fiscalité Plus"/>
+          <bt:String id="bouton" DefaultValue="Questions de l'agent"/>
+        </bt:ShortStrings>
+        <bt:LongStrings>
+          <bt:String id="infobulle" DefaultValue="Affiche les questions de l'agent sur ce courriel et enregistre tes réponses."/>
+        </bt:LongStrings>
+      </Resources>
+    </VersionOverrides>
+  </VersionOverrides>
+</OfficeApp>

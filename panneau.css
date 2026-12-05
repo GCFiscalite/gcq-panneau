@@ -1,0 +1,39 @@
+:root {
+  --fond: #ffffff; --texte: #1f2328; --discret: #59636e; --bord: #d0d7de;
+  --accent: #1f4e79; --accent-texte: #ffffff; --ok: #2e7d32; --ok-fond: #eef7ee;
+  --err: #b42318; --err-fond: #fdecea; --carte: #f6f8fa;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --fond: #1e1e1e; --texte: #e6e6e6; --discret: #a0a0a0; --bord: #3a3a3a;
+          --accent: #4a8fd4; --accent-texte: #0b0b0b; --ok: #7bc47f; --ok-fond: #1f2e20;
+          --err: #f2867b; --err-fond: #3a1f1c; --carte: #262626; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--fond); color: var(--texte);
+       font: 14px/1.45 "Segoe UI", system-ui, -apple-system, sans-serif; }
+main { padding: 12px 14px 24px; }
+h1 { font-size: 15px; margin: 0 0 4px; color: var(--accent); }
+.discret { color: var(--discret); font-size: 12.5px; margin: 4px 0; }
+.q { background: var(--carte); border: 1px solid var(--bord); border-radius: 8px;
+     padding: 10px 12px; margin: 12px 0; }
+.q-texte { font-weight: 600; margin: 0 0 6px; }
+.rec { font-size: 13px; margin: 0 0 8px; }
+.rec b { color: var(--accent); }
+button { font: inherit; cursor: pointer; border-radius: 6px; padding: 8px 12px;
+         border: 1px solid var(--accent); background: transparent; color: var(--accent);
+         width: 100%; text-align: left; margin: 4px 0; min-height: 40px; }
+button.recommande { background: var(--accent); color: var(--accent-texte); }
+button.choisi { outline: 3px solid var(--ok); outline-offset: 1px; }
+button.lien { border: none; padding: 4px 0; min-height: 0; width: auto; text-decoration: underline;
+              color: var(--discret); }
+button:disabled { opacity: .55; cursor: default; }
+textarea { width: 100%; min-height: 64px; font: inherit; padding: 6px; border-radius: 6px;
+           border: 1px solid var(--bord); background: var(--fond); color: var(--texte); }
+.reponse { background: var(--ok-fond); color: var(--ok); border-radius: 6px; padding: 6px 8px;
+           margin: 6px 0; font-size: 13px; }
+.msg { border-radius: 6px; padding: 8px 10px; margin: 10px 0; font-size: 13px; }
+.msg.ok { background: var(--ok-fond); color: var(--ok); }
+.msg.err { background: var(--err-fond); color: var(--err); }
+.pied { border-top: 1px solid var(--bord); margin-top: 16px; padding-top: 10px; }
+.rangee { display: flex; gap: 8px; }
+.rangee button { width: auto; flex: 1; text-align: center; }
