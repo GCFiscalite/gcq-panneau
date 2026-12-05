@@ -53,6 +53,7 @@
     var monTour = tour;
     courant = null;
     var item = Office.context.mailbox && Office.context.mailbox.item;
+    if (!courant && item && !item.loadCustomPropertiesAsync) item = null;
     if (!item) {
       afficher([el("p", { classe: "discret", texte: "Sélectionne un courriel." })]);
       return;
@@ -69,7 +70,8 @@
       try { info = brut ? JSON.parse(brut) : null; } catch (e) { info = null; }
       if (!info || !info.url || !/^(https:\/\/|http:\/\/127\.0\.0\.1:)/.test(info.url) || !info.code || !info.jeton) {
         afficher([el("p", { classe: "discret",
-                            texte: "Aucune question de l'agent sur ce courriel." })]);
+                            texte: "Aucune question de l'agent sur ce courriel." }),
+                  el("button", { classe: "lien", texte: "Actualiser", clic: charger })]);
         return;
       }
       courant = { url: info.url.replace(/\/+$/, ""), code: info.code, jeton: info.jeton };
@@ -78,8 +80,8 @@
   }
 
   function rafraichir(monTour, avis) {
-    appel("/gcq/v1/etat?code=" + encodeURIComponent(courant.code) +
-          "&jeton=" + encodeURIComponent(courant.jeton), "GET")
+    if (!courant) return charger();
+    appel("/gcq/v1/etat", "POST", { code: courant.code, jeton: courant.jeton })
       .then(function (r) {
         if (monTour !== tour) return;
         if (r.statut === 200) return dessiner(r.json, avis);
@@ -89,13 +91,19 @@
           return;
         }
         afficher([message((r.json && r.json.erreur) || ("Erreur " + r.statut), "err")]);
-      })
-      .catch(function () {
+      }, function () {
         if (monTour !== tour) return;
         afficher([message("L'agent qui a posé ces questions n'est pas joignable " +
                           "(poste éteint ou agent arrêté). Réessaie plus tard.", "err"),
                   el("button", { classe: "lien", texte: "Réessayer", clic: charger })]);
-      });
+      })
+      .catch(function (e) { inattendu(monTour, e); });
+  }
+
+  function inattendu(monTour, e) {
+    if (monTour !== tour) return;
+    afficher([message("Réponse inattendue de l'agent (" + (e && e.message || e) + ").", "err"),
+              el("button", { classe: "lien", texte: "Réessayer", clic: charger })]);
   }
 
   function envoyer(chemin, corps) {
@@ -113,13 +121,13 @@
         afficher([message(j.erreur || j.message || ("Erreur " + r.statut), "err"),
                   el("button", { classe: "lien", texte: "Revenir aux questions",
                                  clic: function () { rafraichir(tour); } })]);
-      })
-      .catch(function () {
+      }, function () {
         if (monTour !== tour) return;
         afficher([message("Réponse non transmise : l'agent n'est pas joignable. " +
                           "Réessaie plus tard.", "err"),
                   el("button", { classe: "lien", texte: "Réessayer", clic: charger })]);
-      });
+      })
+      .catch(function (e) { inattendu(monTour, e); });
   }
 
   function texteReponse(q) {
