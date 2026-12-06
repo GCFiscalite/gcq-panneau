@@ -23,7 +23,7 @@ button { font: inherit; cursor: pointer; border-radius: 6px; padding: 8px 12px;
          border: 1px solid var(--accent); background: transparent; color: var(--accent);
          width: 100%; text-align: left; margin: 4px 0; min-height: 40px; }
 button.recommande { background: var(--accent); color: var(--accent-texte); }
-button.choisi { outline: 3px solid var(--ok); outline-offset: 1px; }
+button.choisi { background: var(--ok); border-color: var(--ok); color: var(--fond); font-weight: 600; }
 button.lien { border: none; padding: 4px 0; min-height: 0; width: auto; text-decoration: underline;
               color: var(--discret); }
 button:disabled { opacity: .55; cursor: default; }
@@ -37,3 +37,7 @@ textarea { width: 100%; min-height: 64px; font: inherit; padding: 6px; border-ra
 .pied { border-top: 1px solid var(--bord); margin-top: 16px; padding-top: 10px; }
 .rangee { display: flex; gap: 8px; }
 .rangee button { width: auto; flex: 1; text-align: center; }
+.rangee-liens { display: flex; justify-content: space-between; gap: 12px; margin-top: 4px; }
+.precision { margin-top: 6px; }
+.precision button { text-align: center; }
+[hidden] { display: none !important; }

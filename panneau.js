@@ -106,7 +106,7 @@
               el("button", { classe: "lien", texte: "Réessayer", clic: charger })]);
   }
 
-  function envoyer(chemin, corps) {
+  function envoyer(chemin, corps, succes) {
     var monTour = tour;
     var boutons = document.querySelectorAll("button, textarea");
     Array.prototype.forEach.call(boutons, function (b) { b.disabled = true; });
@@ -117,7 +117,8 @@
       .then(function (r) {
         if (monTour !== tour) return;
         var j = r.json || {};
-        if (j.etat) return dessiner(j.etat, j.ok ? null : { texte: j.message, classe: "err" });
+        if (j.etat) return dessiner(j.etat, j.ok ? (succes ? { texte: succes, classe: "ok" } : null)
+                                                  : { texte: j.message, classe: "err" });
         afficher([message(j.erreur || j.message || ("Erreur " + r.statut), "err"),
                   el("button", { classe: "lien", texte: "Revenir aux questions",
                                  clic: function () { rafraichir(tour); } })]);
@@ -141,6 +142,10 @@
     return t + (par && par !== qui ? " (par " + par + ")" : "");
   }
 
+  function aUnChoix(q) {
+    return !!q.reponse && q.reponse.choix !== null && q.reponse.choix !== undefined;
+  }
+
   function carteQuestion(q, modifiable) {
     var noeuds = [el("p", { classe: "q-texte", texte: q.id + ". " + q.texte })];
     var rec = (typeof q.recommande === "number") ? q.choix[q.recommande] : null;
@@ -149,39 +154,59 @@
         el("b", { texte: "Ma recommandation : " + rec + "." }),
         document.createTextNode(q.pourquoi ? " " + q.pourquoi : "")]));
     }
-    if (q.reponse) noeuds.push(el("p", { classe: "reponse", texte: "Ta réponse : " + texteReponse(q) }));
-    if (modifiable) {
-      var ordre = q.choix.map(function (_, i) { return i; });
-      if (typeof q.recommande === "number") {
-        ordre = [q.recommande].concat(ordre.filter(function (i) { return i !== q.recommande; }));
-      }
-      ordre.forEach(function (i) {
-        var classes = [];
-        if (i === q.recommande) classes.push("recommande");
-        if (q.reponse && q.reponse.choix === i) classes.push("choisi");
-        noeuds.push(el("button", {
-          classe: classes.join(" "),
-          texte: q.choix[i] + (i === q.recommande ? " (recommandé)" : ""),
-          clic: function () { envoyer("/gcq/v1/repondre", { cible: q.id, valeur: LETTRES[i] }); }
-        }));
-      });
-      var zone = el("textarea", { placeholder: q.reponse && q.reponse.choix !== null && q.reponse.choix !== undefined
-        ? "Précision pour l'agent (facultatif)" : "Autre réponse", "aria-label": "Texte" });
-      var aChoix = q.reponse && q.reponse.choix !== null && q.reponse.choix !== undefined;
-      noeuds.push(zone);
-      noeuds.push(el("div", { classe: "rangee" }, [
-        el("button", { texte: aChoix ? "Enregistrer la précision" : "Envoyer cette réponse",
-                       clic: function () {
-                         var t = zone.value.trim();
-                         if (!t) { zone.focus(); return; }
-                         envoyer("/gcq/v1/repondre", aChoix
-                           ? { cible: q.id, valeur: LETTRES[q.reponse.choix], texte: t, precision: true }
-                           : { cible: q.id, valeur: "AUTRE", texte: t });
-                       } }),
-        q.reponse ? el("button", { texte: "Annuler ma réponse",
-                                   clic: function () { envoyer("/gcq/v1/annuler", { cible: q.id }); } })
-                  : null]));
+    if (q.reponse) {
+      noeuds.push(el("p", { classe: "reponse", texte: "✔ Réponse enregistrée : " + texteReponse(q) +
+                                                      ". Rien d'autre à faire." }));
     }
+    if (!modifiable) return el("div", { classe: "q" }, noeuds);
+
+    var aChoix = aUnChoix(q);
+    if (!q.reponse) {
+      noeuds.push(el("p", { classe: "discret", texte: "Clique sur ton choix : il est enregistré aussitôt." }));
+    }
+    var ordre = q.choix.map(function (_, i) { return i; });
+    if (typeof q.recommande === "number") {
+      ordre = [q.recommande].concat(ordre.filter(function (i) { return i !== q.recommande; }));
+    }
+    ordre.forEach(function (i) {
+      var choisi = aChoix && q.reponse.choix === i;
+      var classes = [];
+      if (choisi) classes.push("choisi");
+      else if (!q.reponse && i === q.recommande) classes.push("recommande");
+      noeuds.push(el("button", {
+        classe: classes.join(" "),
+        texte: (choisi ? "✔ " : "") + q.choix[i] + (i === q.recommande ? " (recommandé)" : ""),
+        clic: function () {
+          if (choisi) return;
+          envoyer("/gcq/v1/repondre", { cible: q.id, valeur: LETTRES[i] }, "Réponse enregistrée.");
+        }
+      }));
+    });
+
+    // Précision ou autre réponse : cachée derrière un lien, facultative.
+    var bloc = el("div", { classe: "precision", hidden: "hidden" });
+    var zone = el("textarea", { placeholder: aChoix ? "Précision pour l'agent" : "Ta réponse, en tes mots",
+                                "aria-label": "Texte" });
+    var envoi = el("button", { classe: "recommande", texte: aChoix ? "Enregistrer la précision" : "Envoyer cette réponse",
+      clic: function () {
+        var t = zone.value.trim();
+        if (!t) return;
+        envoyer("/gcq/v1/repondre", aChoix
+          ? { cible: q.id, valeur: LETTRES[q.reponse.choix], texte: t, precision: true }
+          : { cible: q.id, valeur: "AUTRE", texte: t }, "Réponse enregistrée.");
+      } });
+    envoi.disabled = true;
+    zone.addEventListener("input", function () { envoi.disabled = !zone.value.trim(); });
+    bloc.appendChild(zone);
+    bloc.appendChild(envoi);
+    var ouvrir = el("button", { classe: "lien",
+      texte: aChoix ? "Ajouter une précision (facultatif)" : "Aucun de ces choix : écrire ma réponse",
+      clic: function () { bloc.hidden = false; ouvrir.hidden = true; zone.focus(); } });
+    noeuds.push(el("div", { classe: "rangee-liens" }, [ouvrir,
+      q.reponse ? el("button", { classe: "lien", texte: "Annuler ma réponse",
+                                 clic: function () { envoyer("/gcq/v1/annuler", { cible: q.id }, "Réponse annulée."); } })
+                : null]));
+    noeuds.push(bloc);
     return el("div", { classe: "q" }, noeuds);
   }
 
@@ -207,7 +232,7 @@
       });
       if (sansReponse) {
         pied.push(el("button", { classe: "recommande", texte: "Accepter toutes mes recommandations",
-                                 clic: function () { envoyer("/gcq/v1/repondre", { cible: "TOUT", valeur: "REC" }); } }));
+                                 clic: function () { envoyer("/gcq/v1/repondre", { cible: "TOUT", valeur: "REC" }, "Recommandations acceptées."); } }));
       }
       if (e.etat === "abandonne") {
         pied.push(el("button", { texte: "Annuler « je m'en occupe »",
