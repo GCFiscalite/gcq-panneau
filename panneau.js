@@ -85,6 +85,7 @@
       .then(function (r) {
         if (monTour !== tour) return;
         if (r.statut === 200) return dessiner(r.json, avis);
+        if (r.statut === 410) return afficherClos((r.json || {}).raison);
         if (r.statut === 404) {
           afficher([el("p", { classe: "discret",
                               texte: "Ces questions sont closes ou ont été retirées." })]);
@@ -98,6 +99,68 @@
                   el("button", { classe: "lien", texte: "Réessayer", clic: charger })]);
       })
       .catch(function (e) { inattendu(monTour, e); });
+  }
+
+  var TEXTES_CLOS = {
+    transmis: "✔ Réponses transmises à l'agent : il prépare la suite. Le brouillon " +
+              "apparaîtra dans Outlook. Rien d'autre à faire.",
+    abandonne: "Questions closes, sans brouillon de l'agent : tu t'en occupes toi-même " +
+               "(ou tu as déjà répondu au client).",
+    remplace: "Ces questions ont été remplacées par une nouvelle revue de ce courriel."
+  };
+
+  function afficherClos(raison) {
+    var t = TEXTES_CLOS[raison] || "Ces questions sont closes ou ont été retirées.";
+    afficher([el("h1", { texte: "Questions de l'agent" }),
+              message(t, raison === "transmis" ? "ok" : "")]);
+  }
+
+  function transmettre() {
+    var monTour = tour;
+    var boutons = document.querySelectorAll("button, textarea");
+    Array.prototype.forEach.call(boutons, function (b) { b.disabled = true; });
+    appel("/gcq/v1/transmettre", "POST", { code: courant.code, jeton: courant.jeton, qui: qui })
+      .then(function (r) {
+        if (monTour !== tour) return;
+        var j = r.json || {};
+        if (j.transmis) return confirmer(monTour, 0);
+        if (r.statut === 410) return afficherClos(j.raison);
+        if (j.etat) return dessiner(j.etat, { texte: j.message || "Transmission refusée.", classe: "err" });
+        afficher([message(j.erreur || j.message || ("Erreur " + r.statut), "err"),
+                  el("button", { classe: "lien", texte: "Revenir aux questions",
+                                 clic: function () { rafraichir(tour); } })]);
+      }, function () {
+        if (monTour !== tour) return;
+        afficher([message("Transmission impossible : l'agent n'est pas joignable. " +
+                          "Tes réponses restent enregistrées et partiront seules.", "err"),
+                  el("button", { classe: "lien", texte: "Réessayer", clic: charger })]);
+      })
+      .catch(function (e) { inattendu(monTour, e); });
+  }
+
+  // Transmission demandée : on ne dit « transmis » qu'une fois l'agent parti pour de
+  // vrai (410 « transmis ») ; il peut aussi clore sans brouillon (410 « abandonne »).
+  function confirmer(monTour, essai) {
+    afficher([el("h1", { texte: "Questions de l'agent" }),
+              message("Transmission en cours…", "ok")]);
+    setTimeout(function () {
+      if (monTour !== tour) return;
+      appel("/gcq/v1/etat", "POST", { code: courant.code, jeton: courant.jeton })
+        .then(function (r) {
+          if (monTour !== tour) return;
+          if (r.statut === 410) return afficherClos((r.json || {}).raison);
+          if (r.statut === 200 && r.json.etat === "repondu" && essai < 6) return confirmer(monTour, essai + 1);
+          if (r.statut === 200) return dessiner(r.json, essai >= 6
+            ? { texte: "L'agent n'a pas encore pris la transmission : tes réponses partiront " +
+                       "seules à son prochain passage.", classe: "ok" } : null);
+          afficher([message((r.json && r.json.erreur) || ("Erreur " + r.statut), "err")]);
+        }, function () {
+          if (monTour !== tour) return;
+          afficher([message("Transmission demandée, mais l'agent ne répond plus pour confirmer. " +
+                            "Tes réponses partiront seules.", "ok")]);
+        })
+        .catch(function (e) { inattendu(monTour, e); });
+    }, 3000);
   }
 
   function inattendu(monTour, e) {
@@ -218,8 +281,11 @@
     if (e.suite_lancee) {
       noeuds.push(message("Réponses transmises : la préparation est lancée.", "ok"));
     } else if (e.etat === "repondu") {
-      noeuds.push(message("Tout est répondu : la préparation démarre dans quelques minutes " +
-                          "(pas avant 2). Tu peux encore changer d'avis.", "ok"));
+      noeuds.push(message(e.transmissible
+        ? "Tout est répondu. Clique « Transmettre maintenant » en bas, ou tes réponses " +
+          "partiront seules dans environ 2 minutes. Tu peux encore changer d'avis d'ici là."
+        : "Tout est répondu, mais la reprise a échoué plusieurs fois : elle est à relancer " +
+          "à la main.", e.transmissible ? "ok" : "err"));
     } else if (e.etat === "abandonne") {
       noeuds.push(message("Noté : tu t'en occupes. Les questions seront retirées dans " +
                           "quelques minutes.", "ok"));
@@ -227,6 +293,9 @@
     (e.questions || []).forEach(function (q) { noeuds.push(carteQuestion(q, e.modifiable)); });
     if (e.modifiable) {
       var pied = [];
+      if (e.transmissible) {
+        pied.push(el("button", { classe: "recommande", texte: "Transmettre maintenant", clic: transmettre }));
+      }
       var sansReponse = (e.questions || []).some(function (q) {
         return !q.reponse && typeof q.recommande === "number";
       });
