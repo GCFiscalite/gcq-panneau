@@ -27,6 +27,8 @@ button.choisi { background: var(--ok); border-color: var(--ok); color: var(--fon
 button.lien { border: none; padding: 4px 0; min-height: 0; width: auto; text-decoration: underline;
               color: var(--discret); }
 button:disabled { opacity: .55; cursor: default; }
+input[type=search] { width: 100%; font: inherit; padding: 6px; border-radius: 6px; margin-bottom: 4px;
+           border: 1px solid var(--bord); background: var(--fond); color: var(--texte); }
 textarea { width: 100%; min-height: 64px; font: inherit; padding: 6px; border-radius: 6px;
            border: 1px solid var(--bord); background: var(--fond); color: var(--texte); }
 .reponse { background: var(--ok-fond); color: var(--ok); border-radius: 6px; padding: 6px 8px;

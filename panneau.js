@@ -74,13 +74,127 @@
                   el("button", { classe: "lien", texte: "Actualiser", clic: charger })]);
         return;
       }
-      courant = { url: info.url.replace(/\/+$/, ""), code: info.code, jeton: info.jeton };
+      courant = { url: info.url.replace(/\/+$/, ""), code: info.code, jeton: info.jeton,
+                  type: info.type === "classement" ? "classement" : "revue" };
       rafraichir(monTour);
     });
   }
 
+  // ── Question « quel client? » (classement d'un fil, 2026-12-09) ──────────────
+  function rafraichirClassement(monTour, avis) {
+    appel("/gcq/v1/classement/etat", "POST", { code: courant.code, jeton: courant.jeton })
+      .then(function (r) {
+        if (monTour !== tour) return;
+        if (r.statut === 200) return dessinerClassement(r.json, avis);
+        if (r.statut === 404) {
+          afficher([el("p", { classe: "discret", texte: "Cette question est close ou a été retirée." })]);
+          return;
+        }
+        afficher([message((r.json && r.json.erreur) || ("Erreur " + r.statut), "err")]);
+      }, function () {
+        if (monTour !== tour) return;
+        afficher([message("L'agent qui a posé cette question n'est pas joignable " +
+                          "(poste éteint ou agent arrêté). Réessaie plus tard.", "err"),
+                  el("button", { classe: "lien", texte: "Réessayer", clic: charger })]);
+      })
+      .catch(function (e) { inattendu(monTour, e); });
+  }
+
+  function repondreClassement(corps) {
+    var monTour = tour;
+    var boutons = document.querySelectorAll("button, input");
+    Array.prototype.forEach.call(boutons, function (b) { b.disabled = true; });
+    afficher([el("h1", { texte: "Quel client?" }), message("Classement en cours…", "ok")]);
+    corps.code = courant.code;
+    corps.jeton = courant.jeton;
+    corps.qui = qui;
+    appel("/gcq/v1/classement/repondre", "POST", corps)
+      .then(function (r) {
+        if (monTour !== tour) return;
+        var j = r.json || {};
+        if (j.etat) return dessinerClassement(j.etat, j.ok ? { texte: j.message, classe: "ok" }
+                                                             : { texte: j.message, classe: "err" });
+        afficher([message(j.erreur || j.message || ("Erreur " + r.statut), "err"),
+                  el("button", { classe: "lien", texte: "Revenir à la question",
+                                 clic: function () { rafraichirClassement(tour); } })]);
+      }, function () {
+        if (monTour !== tour) return;
+        afficher([message("Réponse non transmise : l'agent n'est pas joignable. Réessaie plus tard.", "err"),
+                  el("button", { classe: "lien", texte: "Réessayer", clic: charger })]);
+      })
+      .catch(function (e) { inattendu(monTour, e); });
+  }
+
+  function boutonDossier(d, classe) {
+    return el("button", { classe: classe || "", texte: d.nom,
+      clic: function () { repondreClassement({ choix: "dossier", dossier: d.cle }); } });
+  }
+
+  function dessinerClassement(e, avis) {
+    var c = e.correspondant || {};
+    var noeuds = [el("h1", { texte: "Quel client?" }),
+                  el("p", { classe: "discret", texte: e.sujet || "" })];
+    if (c.nom || c.adresse) {
+      noeuds.push(el("p", { classe: "discret",
+                            texte: "Avec : " + (c.nom ? c.nom + " " : "") + (c.adresse ? "<" + c.adresse + ">" : "") }));
+    }
+    // Question close : le texte de fin suffit (la confirmation ferait doublon).
+    if (avis && avis.texte && (e.modifiable || avis.classe === "err")) noeuds.push(message(avis.texte, avis.classe));
+    if (e.dernier_refus && !(avis && avis.classe === "err")) {
+      noeuds.push(message("Dernier essai non abouti : " + e.dernier_refus, "err"));
+    }
+    if (!e.modifiable) {
+      noeuds.push(message(e.fin || "Question close.", "ok"));
+      return afficher(noeuds);
+    }
+    noeuds.push(el("p", { texte: "Je n'ai pas osé classer ce fil seul. Dans quel dossier va-t-il? " +
+                                 "Le clic classe ta réponse et le courriel reçu auquel elle répond." }));
+    if (e.raison) noeuds.push(el("p", { classe: "discret", texte: "Mon hésitation : " + e.raison }));
+    (e.candidats || []).forEach(function (d, i) {
+      noeuds.push(boutonDossier(d, i === 0 ? "recommande" : ""));
+    });
+
+    // « Autre dossier » : recherche parmi les dossiers clients.
+    var bloc = el("div", { classe: "precision", hidden: "hidden" });
+    var zone = el("input", { type: "search", placeholder: "Nom du dossier", "aria-label": "Nom du dossier" });
+    var resultats = el("div", {});
+    var minuterie = null;
+    zone.addEventListener("input", function () {
+      clearTimeout(minuterie);
+      var t = zone.value.trim();
+      if (t.length < 2) { while (resultats.firstChild) resultats.removeChild(resultats.firstChild); return; }
+      var monTour = tour;
+      minuterie = setTimeout(function () {
+        appel("/gcq/v1/classement/dossiers", "POST", { code: courant.code, jeton: courant.jeton, texte: t })
+          .then(function (r) {
+            if (monTour !== tour) return;
+            while (resultats.firstChild) resultats.removeChild(resultats.firstChild);
+            var liste = (r.json && r.json.dossiers) || [];
+            if (!liste.length) resultats.appendChild(el("p", { classe: "discret", texte: "Aucun dossier trouvé." }));
+            liste.forEach(function (d) { resultats.appendChild(boutonDossier(d)); });
+          }, function () { /* agent injoignable : on laisse la liste telle quelle */ });
+      }, 300);
+    });
+    bloc.appendChild(zone);
+    bloc.appendChild(resultats);
+    var ouvrir = el("button", { classe: "lien", texte: "Autre dossier…",
+      clic: function () { bloc.hidden = false; ouvrir.hidden = true; zone.focus(); } });
+    noeuds.push(el("div", { classe: "rangee-liens" }, [ouvrir]));
+    noeuds.push(bloc);
+    noeuds.push(el("div", { classe: "pied" }, [
+      el("button", { texte: "Pas un client",
+                     clic: function () { repondreClassement({ choix: "pas_client" }); } }),
+      el("button", { texte: "Ignorer",
+                     clic: function () { repondreClassement({ choix: "ignorer" }); } })]));
+    noeuds.push(el("p", { classe: "discret",
+                          texte: "« Pas un client » : plus aucune question sur cet interlocuteur. " +
+                                 "« Ignorer » : rien n'est classé ni appris." }));
+    afficher(noeuds);
+  }
+
   function rafraichir(monTour, avis) {
     if (!courant) return charger();
+    if (courant.type === "classement") return rafraichirClassement(monTour, avis);
     appel("/gcq/v1/etat", "POST", { code: courant.code, jeton: courant.jeton })
       .then(function (r) {
         if (monTour !== tour) return;
