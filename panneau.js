@@ -195,6 +195,8 @@
   // ── Rappels de factures impayées (rappels_factures.py, 2026-12-18) ───────────
   var TITRES_RAPPELS = { proposer: "Rappels à approuver", vladimir: "Clients de Vladimir : rappels à lui confier",
                          signaler: "Quatre rappels sans paiement : préparer la mise en demeure?",
+                         a_verifier: "Contestées ou à corriger : à vérifier avant d'envoyer",
+                         entente: "Entente de paiement : aucun rappel avant l'échéance",
                          payee: "Peut-être déjà payées (dépôt à saisir)",
                          sans_courriel: "Pas envoyables : aucune adresse de courriel trouvée",
                          sans_pdf: "Pas envoyables : PDF de la facture introuvable",
@@ -242,9 +244,10 @@
     var c = el("div", { classe: "q" });
     var tete = el("label", { classe: "q-texte rangee-case" });
     var caseC = null;
-    if ((it.statut === "proposer" || it.statut === "vladimir" || it.statut === "signaler") && modifiable) {
+    if ((it.statut === "proposer" || it.statut === "vladimir" || it.statut === "signaler" ||
+         it.statut === "a_verifier") && modifiable) {
       caseC = el("input", { type: "checkbox", "data-id": it.id });
-      caseC.checked = it.statut !== "signaler";
+      caseC.checked = it.statut === "proposer" || it.statut === "vladimir";
       tete.appendChild(caseC);
     }
     tete.appendChild(document.createTextNode(" " + it.client + " : " + it.total +
@@ -255,7 +258,7 @@
       c.appendChild(el("p", { classe: "discret", texte: "Facture " + f.no + " du " + (f.date || "?") + " : " + f.solde +
         ", " + f.age + " jours de retard, " + f.rappels + " rappel" + (f.rappels > 1 ? "s" : "") + " déjà" }));
     });
-    if (it.statut === "proposer" || it.statut === "vladimir") {
+    if (it.statut === "proposer" || it.statut === "vladimir" || it.statut === "a_verifier") {
       c.appendChild(el("p", { classe: "discret", texte: "Rappel n° " + it.niveau + ", envoi le " + it.envoi + " à " + it.a +
         (it.statut === "vladimir" ? " (par Vladimir, de sa boîte)" : "") }));
       var det = el("details", {});
@@ -278,7 +281,7 @@
     if (avis && avis.texte) noeuds.push(message(avis.texte, avis.classe));
     if (e.erreur) noeuds.push(message("Dernier essai : " + e.erreur, "err"));
     if (!e.modifiable && e.fin) noeuds.push(message(e.fin, "ok"));
-    ["proposer", "vladimir", "signaler", "payee", "sans_courriel", "sans_pdf", "mise_en_demeure", "bloque"].forEach(function (s) {
+    ["proposer", "a_verifier", "vladimir", "signaler", "entente", "payee", "sans_courriel", "sans_pdf", "mise_en_demeure", "bloque"].forEach(function (s) {
       var liste = (e.items || []).filter(function (it) { return it.statut === s; });
       if (!liste.length) return;
       noeuds.push(el("p", { classe: "q-texte", texte: TITRES_RAPPELS[s] + " (" + liste.length + ")" }));
