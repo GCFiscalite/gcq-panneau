@@ -250,6 +250,7 @@
     tete.appendChild(document.createTextNode(" " + it.client + " : " + it.total +
       (it.statut === "signaler" && modifiable ? " (cocher = préparer la mise en demeure)" : "")));
     c.appendChild(tete);
+    if (it.qui) c.appendChild(el("p", { classe: "discret", texte: it.qui }));
     it.factures.forEach(function (f) {
       c.appendChild(el("p", { classe: "discret", texte: "Facture " + f.no + " du " + (f.date || "?") + " : " + f.solde +
         ", " + f.age + " jours de retard, " + f.rappels + " rappel" + (f.rappels > 1 ? "s" : "") + " déjà" }));
