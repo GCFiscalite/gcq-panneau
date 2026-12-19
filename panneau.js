@@ -75,7 +75,7 @@
         return;
       }
       courant = { url: info.url.replace(/\/+$/, ""), code: info.code, jeton: info.jeton,
-                  type: info.type === "classement" ? "classement" : "revue" };
+                  type: (info.type === "classement" || info.type === "rappels") ? info.type : "revue" };
       rafraichir(monTour);
     });
   }
@@ -192,9 +192,112 @@
     afficher(noeuds);
   }
 
+  // ── Rappels de factures impayées (rappels_factures.py, 2026-12-18) ───────────
+  var TITRES_RAPPELS = { proposer: "À approuver", payee: "Peut-être déjà payées (à saisir)",
+                         signaler: "Quatre rappels sans paiement : à toi de décider",
+                         sans_courriel: "À compléter : aucune adresse", sans_pdf: "À compléter : PDF absent",
+                         bloque: "Bloquées (liste des relances bloquées)" };
+
+  function rafraichirRappels(monTour, avis) {
+    appel("/gcq/v1/rappels/etat", "POST", { code: courant.code, jeton: courant.jeton })
+      .then(function (r) {
+        if (monTour !== tour) return;
+        if (r.statut === 200) return dessinerRappels(r.json, avis);
+        if (r.statut === 404) {
+          afficher([el("p", { classe: "discret", texte: "Ce lot de rappels est clos ou a été retiré." })]);
+          return;
+        }
+        afficher([message((r.json && r.json.erreur) || ("Erreur " + r.statut), "err")]);
+      }, function () {
+        if (monTour !== tour) return;
+        afficher([message("L'agent n'est pas joignable (poste éteint ou agent arrêté). Réessaie plus tard.", "err"),
+                  el("button", { classe: "lien", texte: "Réessayer", clic: charger })]);
+      })
+      .catch(function (e) { inattendu(monTour, e); });
+  }
+
+  function repondreRappels(choix, ids) {
+    var monTour = tour;
+    Array.prototype.forEach.call(document.querySelectorAll("button, input"), function (b) { b.disabled = true; });
+    appel("/gcq/v1/rappels/repondre", "POST",
+          { code: courant.code, jeton: courant.jeton, choix: choix, ids: ids, qui: qui })
+      .then(function (r) {
+        if (monTour !== tour) return;
+        var j = r.json || {};
+        if (j.etat) return dessinerRappels(j.etat, { texte: j.message, classe: j.ok ? "ok" : "err" });
+        afficher([message(j.erreur || j.message || ("Erreur " + r.statut), "err"),
+                  el("button", { classe: "lien", texte: "Revenir au lot", clic: function () { rafraichirRappels(tour); } })]);
+      }, function () {
+        if (monTour !== tour) return;
+        afficher([message("Réponse non transmise : l'agent n'est pas joignable. Réessaie plus tard.", "err"),
+                  el("button", { classe: "lien", texte: "Réessayer", clic: charger })]);
+      })
+      .catch(function (e) { inattendu(monTour, e); });
+  }
+
+  function carteRappel(it, modifiable) {
+    var c = el("div", { classe: "q" });
+    var tete = el("label", { classe: "q-texte rangee-case" });
+    var caseC = null;
+    if (it.statut === "proposer" && modifiable) {
+      caseC = el("input", { type: "checkbox", "data-id": it.id });
+      caseC.checked = true;
+      tete.appendChild(caseC);
+    }
+    tete.appendChild(document.createTextNode(" " + it.client + " : " + it.total));
+    c.appendChild(tete);
+    var fs = it.factures.map(function (f) {
+      return f.no + " (" + f.solde + ", " + f.age + " j, " + f.rappels + " rappel" + (f.rappels > 1 ? "s" : "") + " déjà)";
+    }).join(" ; ");
+    c.appendChild(el("p", { classe: "discret", texte: fs }));
+    if (it.statut === "proposer") {
+      c.appendChild(el("p", { classe: "discret", texte: "Rappel n° " + it.niveau + ", envoi le " + it.envoi + " à " + it.a }));
+      var det = el("details", {});
+      det.appendChild(el("summary", { classe: "discret", texte: "Voir le courriel" }));
+      det.appendChild(el("p", { classe: "rec", texte: it.salutation }));
+      (it.apercu || []).forEach(function (t) { det.appendChild(el("p", { classe: "rec", texte: t })); });
+      det.appendChild(el("p", { classe: "discret", texte: "Suivis des modes de paiement, de ta signature et du PDF de la facture." }));
+      c.appendChild(det);
+    }
+    if (it.note) c.appendChild(el("p", { classe: "rec", texte: it.note }));
+    if (it.resultat) c.appendChild(el("p", { classe: "reponse", texte: it.resultat }));
+    return c;
+  }
+
+  function dessinerRappels(e, avis) {
+    var noeuds = [el("h1", { texte: "Rappels de factures" }), el("p", { classe: "discret", texte: e.resume || "" })];
+    var info = "Dernier encaissement saisi : " + (e.dernier_saisi || "?").replace("T", " à ");
+    if (e.banque && e.banque !== "ok") info += ". Contrôle bancaire " + e.banque;
+    noeuds.push(el("p", { classe: "discret", texte: info }));
+    if (avis && avis.texte) noeuds.push(message(avis.texte, avis.classe));
+    if (e.erreur) noeuds.push(message("Dernier essai : " + e.erreur, "err"));
+    if (!e.modifiable && e.fin) noeuds.push(message(e.fin, "ok"));
+    ["proposer", "payee", "signaler", "sans_courriel", "sans_pdf", "bloque"].forEach(function (s) {
+      var liste = (e.items || []).filter(function (it) { return it.statut === s; });
+      if (!liste.length) return;
+      noeuds.push(el("p", { classe: "q-texte", texte: TITRES_RAPPELS[s] + " (" + liste.length + ")" }));
+      liste.forEach(function (it) { noeuds.push(carteRappel(it, e.modifiable)); });
+    });
+    if (e.modifiable) {
+      noeuds.push(el("div", { classe: "pied" }, [
+        el("button", { classe: "recommande", texte: "Approuver les rappels cochés",
+          clic: function () {
+            var ids = Array.prototype.map.call(document.querySelectorAll("input[type=checkbox][data-id]:checked"),
+                                                function (x) { return x.getAttribute("data-id"); });
+            if (!ids.length) return afficher([message("Aucun rappel coché.", "err"),
+              el("button", { classe: "lien", texte: "Revenir au lot", clic: function () { rafraichirRappels(tour); } })]);
+            repondreRappels("approuver", ids);
+          } }),
+        el("button", { texte: "Aucun rappel cette semaine", clic: function () { repondreRappels("refuser", []); } })]));
+      noeuds.push(el("p", { classe: "discret", texte: "Les courriels partent par envoi différé : rien ne part avant ton approbation." }));
+    }
+    afficher(noeuds);
+  }
+
   function rafraichir(monTour, avis) {
     if (!courant) return charger();
     if (courant.type === "classement") return rafraichirClassement(monTour, avis);
+    if (courant.type === "rappels") return rafraichirRappels(monTour, avis);
     appel("/gcq/v1/etat", "POST", { code: courant.code, jeton: courant.jeton })
       .then(function (r) {
         if (monTour !== tour) return;

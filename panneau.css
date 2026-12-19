@@ -42,4 +42,6 @@ textarea { width: 100%; min-height: 64px; font: inherit; padding: 6px; border-ra
 .rangee-liens { display: flex; justify-content: space-between; gap: 12px; margin-top: 4px; }
 .precision { margin-top: 6px; }
 .precision button { text-align: center; }
+.rangee-case { display: flex; gap: 6px; align-items: center; }
+details { margin: 4px 0; }
 [hidden] { display: none !important; }
