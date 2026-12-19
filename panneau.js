@@ -383,7 +383,7 @@
               el("button", { classe: "lien", texte: "Revenir au lot", clic: function () { rafraichirRelances(tour); } })]);
             repondreRelances("approuver", ids);
           } }),
-        el("button", { texte: "Aucune relance aujourd'hui", clic: function () { repondreRelances("refuser", []); } })]));
+        el("button", { texte: "Aucune relance cette semaine", clic: function () { repondreRelances("refuser", []); } })]));
       noeuds.push(el("p", { classe: "discret", texte: "Décoche ce qui ne doit pas partir, puis « Transmettre à l'agent ». Les relances partent les jours ouvrables entre 8 h et 18 h ; une demande reçue entre-temps n'est pas relancée. Ensuite, ce message quitte ta boîte de réception." }));
     }
     afficher(noeuds);
