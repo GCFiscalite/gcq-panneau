@@ -75,7 +75,7 @@
         return;
       }
       courant = { url: info.url.replace(/\/+$/, ""), code: info.code, jeton: info.jeton,
-                  type: (info.type === "classement" || info.type === "rappels") ? info.type : "revue" };
+                  type: (info.type === "classement" || info.type === "rappels" || info.type === "relances") ? info.type : "revue" };
       rafraichir(monTour);
     });
   }
@@ -265,6 +265,130 @@
     }, 4000);
   }
 
+  // ── Lot quotidien des relances du registre (relances_registre.py, 2026-12-19) ──
+  var TITRES_RELANCES = { proposer: "Relances à approuver", a_decider: "Quatre relances sans suite ou à faire à la main : appeler?",
+                          bloque: "Ne plus relancer" };
+
+  function rafraichirRelances(monTour, avis) {
+    appel("/gcq/v1/relances/etat", "POST", { code: courant.code, jeton: courant.jeton })
+      .then(function (r) {
+        if (monTour !== tour) return;
+        if (r.statut === 200) {
+          dessinerRelances(r.json, avis);
+          if (r.json.etat === "a_programmer") suivreRelances(monTour, 0);
+          return;
+        }
+        if (r.statut === 404) {
+          afficher([el("p", { classe: "discret", texte: "Ce lot de relances est clos ou a été retiré." })]);
+          return;
+        }
+        afficher([message((r.json && r.json.erreur) || ("Erreur " + r.statut), "err")]);
+      }, function () {
+        if (monTour !== tour) return;
+        afficher([message("L'agent n'est pas joignable (poste éteint ou agent arrêté). Réessaie plus tard.", "err"),
+                  el("button", { classe: "lien", texte: "Réessayer", clic: charger })]);
+      })
+      .catch(function (e) { inattendu(monTour, e); });
+  }
+
+  function suivreRelances(monTour, n) {
+    if (monTour !== tour || n > 45) return;
+    setTimeout(function () {
+      if (monTour !== tour) return;
+      appel("/gcq/v1/relances/etat", "POST", { code: courant.code, jeton: courant.jeton })
+        .then(function (r) {
+          if (monTour !== tour || r.statut !== 200) return;
+          if (r.json.etat === "a_programmer" && !/prochain jour/.test(r.json.fin || "")) return suivreRelances(monTour, n + 1);
+          dessinerRelances(r.json, null);
+        }, function () { suivreRelances(monTour, n + 1); })
+        .catch(function (e) { inattendu(monTour, e); });
+    }, 4000);
+  }
+
+  function repondreRelances(choix, ids) {
+    var monTour = tour;
+    Array.prototype.forEach.call(document.querySelectorAll("button, input"), function (b) { b.disabled = true; });
+    appel("/gcq/v1/relances/repondre", "POST",
+          { code: courant.code, jeton: courant.jeton, choix: choix, ids: ids, qui: qui })
+      .then(function (r) {
+        if (monTour !== tour) return;
+        var j = r.json || {};
+        if (j.etat) {
+          dessinerRelances(j.etat, { texte: j.message, classe: j.ok ? "ok" : "err" });
+          if (j.ok && j.etat.etat === "a_programmer") suivreRelances(monTour, 0);
+          return;
+        }
+        afficher([message(j.erreur || j.message || ("Erreur " + r.statut), "err"),
+                  el("button", { classe: "lien", texte: "Revenir au lot", clic: function () { rafraichirRelances(tour); } })]);
+      }, function () {
+        if (monTour !== tour) return;
+        afficher([message("Réponse non transmise : l'agent n'est pas joignable. Réessaie plus tard.", "err"),
+                  el("button", { classe: "lien", texte: "Réessayer", clic: charger })]);
+      })
+      .catch(function (e) { inattendu(monTour, e); });
+  }
+
+  function carteRelance(it, modifiable) {
+    var c = el("div", { classe: "q" });
+    var tete = el("label", { classe: "q-texte rangee-case" });
+    if (it.statut === "proposer" && modifiable) {
+      var caseC = el("input", { type: "checkbox", "data-id": it.id });
+      caseC.checked = true;
+      tete.appendChild(caseC);
+    }
+    tete.appendChild(document.createTextNode(" " + it.client + (it.mandat ? " (" + it.mandat + ")" : "")));
+    c.appendChild(tete);
+    c.appendChild(el("p", { classe: "discret", texte: "À " + (it.nom ? it.nom + " <" + it.a + ">" : it.a) +
+      (it.role ? ", " + it.role : "") + " · relance n° " + it.niveau }));
+    it.demandes.forEach(function (d) {
+      c.appendChild(el("p", { classe: "discret", texte: "• " + d.libelle + " (demandé le " + (d.demande_le || "?") +
+        (d.relances ? ", " + d.relances + " relance" + (d.relances > 1 ? "s" : "") + " déjà" : "") + ")" }));
+    });
+    if (it.apercu && it.apercu.length) {
+      var det = el("details", {});
+      det.appendChild(el("summary", { classe: "discret", texte: "Voir le courriel" }));
+      det.appendChild(el("p", { classe: "discret", texte: "Objet : " + it.sujet }));
+      it.apercu.forEach(function (t) { det.appendChild(el("p", { classe: "rec", texte: t })); });
+      det.appendChild(el("p", { classe: "discret", texte: "Suivi de ta signature." }));
+      c.appendChild(det);
+    }
+    if (it.note) c.appendChild(el("p", { classe: "rec", texte: it.note }));
+    if (it.resultat) c.appendChild(el("p", { classe: "reponse", texte: it.resultat }));
+    if (modifiable && it.statut !== "bloque") {
+      c.appendChild(el("button", { classe: "lien", texte: "Ne plus relancer ce client",
+        clic: function () { repondreRelances("bloquer", [it.id]); } }));
+    }
+    return c;
+  }
+
+  function dessinerRelances(e, avis) {
+    var noeuds = [el("h1", { texte: "Relances du " + (e.jour || "jour") }), el("p", { classe: "discret", texte: e.resume || "" }),
+                  el("p", { classe: "discret", texte: "Envoyées de " + (e.de || "ta boîte") + "." })];
+    if (avis && avis.texte) noeuds.push(message(avis.texte, avis.classe));
+    if (e.erreur) noeuds.push(message("Dernier essai : " + e.erreur, "err"));
+    if (e.fin) noeuds.push(message(e.fin, "ok"));
+    ["proposer", "a_decider", "bloque"].forEach(function (s) {
+      var liste = (e.items || []).filter(function (it) { return it.statut === s; });
+      if (!liste.length) return;
+      noeuds.push(el("p", { classe: "q-texte", texte: TITRES_RELANCES[s] + " (" + liste.length + ")" }));
+      liste.forEach(function (it) { noeuds.push(carteRelance(it, e.modifiable)); });
+    });
+    if (e.modifiable) {
+      noeuds.push(el("div", { classe: "pied" }, [
+        el("button", { classe: "recommande", texte: "Transmettre à l'agent",
+          clic: function () {
+            var ids = Array.prototype.map.call(document.querySelectorAll("input[type=checkbox][data-id]:checked"),
+                                                function (x) { return x.getAttribute("data-id"); });
+            if (!ids.length) return afficher([message("Rien n'est coché.", "err"),
+              el("button", { classe: "lien", texte: "Revenir au lot", clic: function () { rafraichirRelances(tour); } })]);
+            repondreRelances("approuver", ids);
+          } }),
+        el("button", { texte: "Aucune relance aujourd'hui", clic: function () { repondreRelances("refuser", []); } })]));
+      noeuds.push(el("p", { classe: "discret", texte: "Décoche ce qui ne doit pas partir, puis « Transmettre à l'agent ». Les relances partent les jours ouvrables entre 8 h et 18 h ; une demande reçue entre-temps n'est pas relancée. Ensuite, ce message quitte ta boîte de réception." }));
+    }
+    afficher(noeuds);
+  }
+
   function carteRappel(it, modifiable) {
     var c = el("div", { classe: "q" });
     var tete = el("label", { classe: "q-texte rangee-case" });
@@ -333,6 +457,7 @@
     if (!courant) return charger();
     if (courant.type === "classement") return rafraichirClassement(monTour, avis);
     if (courant.type === "rappels") return rafraichirRappels(monTour, avis);
+    if (courant.type === "relances") return rafraichirRelances(monTour, avis);
     appel("/gcq/v1/etat", "POST", { code: courant.code, jeton: courant.jeton })
       .then(function (r) {
         if (monTour !== tour) return;
