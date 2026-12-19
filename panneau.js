@@ -207,7 +207,11 @@
     appel("/gcq/v1/rappels/etat", "POST", { code: courant.code, jeton: courant.jeton })
       .then(function (r) {
         if (monTour !== tour) return;
-        if (r.statut === 200) return dessinerRappels(r.json, avis);
+        if (r.statut === 200) {
+          dessinerRappels(r.json, avis);
+          if (r.json.etat === "a_programmer") suivreRappels(monTour, 0);
+          return;
+        }
         if (r.statut === 404) {
           afficher([el("p", { classe: "discret", texte: "Ce lot de rappels est clos ou a été retiré." })]);
           return;
@@ -229,7 +233,11 @@
       .then(function (r) {
         if (monTour !== tour) return;
         var j = r.json || {};
-        if (j.etat) return dessinerRappels(j.etat, { texte: j.message, classe: j.ok ? "ok" : "err" });
+        if (j.etat) {
+          dessinerRappels(j.etat, { texte: j.message, classe: j.ok ? "ok" : "err" });
+          if (j.ok && j.etat.etat === "a_programmer") suivreRappels(monTour, 0);
+          return;
+        }
         afficher([message(j.erreur || j.message || ("Erreur " + r.statut), "err"),
                   el("button", { classe: "lien", texte: "Revenir au lot", clic: function () { rafraichirRappels(tour); } })]);
       }, function () {
@@ -238,6 +246,23 @@
                   el("button", { classe: "lien", texte: "Réessayer", clic: charger })]);
       })
       .catch(function (e) { inattendu(monTour, e); });
+  }
+
+  // Après « Transmettre à l'agent » : on suit la programmation jusqu'au résultat (l'agent
+  // retire ensuite le message de la boîte de réception).
+  function suivreRappels(monTour, n) {
+    if (monTour !== tour || n > 45) return;
+    setTimeout(function () {
+      if (monTour !== tour) return;
+      appel("/gcq/v1/rappels/etat", "POST", { code: courant.code, jeton: courant.jeton })
+        .then(function (r) {
+          if (monTour !== tour) return;
+          if (r.statut !== 200) return;
+          if (r.json.etat === "a_programmer") return suivreRappels(monTour, n + 1);
+          dessinerRappels(r.json, null);
+        }, function () { suivreRappels(monTour, n + 1); })
+        .catch(function (e) { inattendu(monTour, e); });
+    }, 4000);
   }
 
   function carteRappel(it, modifiable) {
@@ -289,7 +314,7 @@
     });
     if (e.modifiable) {
       noeuds.push(el("div", { classe: "pied" }, [
-        el("button", { classe: "recommande", texte: "Approuver ce qui est coché",
+        el("button", { classe: "recommande", texte: "Transmettre à l'agent",
           clic: function () {
             var ids = Array.prototype.map.call(document.querySelectorAll("input[type=checkbox][data-id]:checked"),
                                                 function (x) { return x.getAttribute("data-id"); });
@@ -299,7 +324,7 @@
             repondreRappels("approuver", ids);
           } }),
         el("button", { texte: "Aucun rappel cette semaine", clic: function () { repondreRappels("refuser", []); } })]));
-      noeuds.push(el("p", { classe: "discret", texte: "Les courriels partent par envoi différé : rien ne part avant ton approbation." }));
+      noeuds.push(el("p", { classe: "discret", texte: "Coche les rappels à envoyer, puis « Transmettre à l'agent ». Ils partent par envoi différé à la date indiquée ; une fois programmés, ce message quitte ta boîte de réception (Éléments supprimés)." }));
     }
     afficher(noeuds);
   }
