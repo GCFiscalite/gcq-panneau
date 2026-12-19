@@ -193,10 +193,13 @@
   }
 
   // ── Rappels de factures impayées (rappels_factures.py, 2026-12-18) ───────────
-  var TITRES_RAPPELS = { proposer: "À approuver", payee: "Peut-être déjà payées (à saisir)",
-                         signaler: "Quatre rappels sans paiement : à toi de décider",
-                         sans_courriel: "À compléter : aucune adresse", sans_pdf: "À compléter : PDF absent",
-                         bloque: "Bloquées (liste des relances bloquées)" };
+  var TITRES_RAPPELS = { proposer: "Rappels à approuver", vladimir: "Clients de Vladimir : rappels à lui confier",
+                         signaler: "Quatre rappels sans paiement : préparer la mise en demeure?",
+                         payee: "Peut-être déjà payées (dépôt à saisir)",
+                         sans_courriel: "Pas envoyables : aucune adresse de courriel trouvée",
+                         sans_pdf: "Pas envoyables : PDF de la facture introuvable",
+                         mise_en_demeure: "Mise en demeure déjà faite : aucun rappel",
+                         bloque: "Bloquées (litige ou entente)" };
 
   function rafraichirRappels(monTour, avis) {
     appel("/gcq/v1/rappels/etat", "POST", { code: courant.code, jeton: courant.jeton })
@@ -239,19 +242,21 @@
     var c = el("div", { classe: "q" });
     var tete = el("label", { classe: "q-texte rangee-case" });
     var caseC = null;
-    if (it.statut === "proposer" && modifiable) {
+    if ((it.statut === "proposer" || it.statut === "vladimir" || it.statut === "signaler") && modifiable) {
       caseC = el("input", { type: "checkbox", "data-id": it.id });
-      caseC.checked = true;
+      caseC.checked = it.statut !== "signaler";
       tete.appendChild(caseC);
     }
-    tete.appendChild(document.createTextNode(" " + it.client + " : " + it.total));
+    tete.appendChild(document.createTextNode(" " + it.client + " : " + it.total +
+      (it.statut === "signaler" && modifiable ? " (cocher = préparer la mise en demeure)" : "")));
     c.appendChild(tete);
-    var fs = it.factures.map(function (f) {
-      return f.no + " (" + f.solde + ", " + f.age + " j, " + f.rappels + " rappel" + (f.rappels > 1 ? "s" : "") + " déjà)";
-    }).join(" ; ");
-    c.appendChild(el("p", { classe: "discret", texte: fs }));
-    if (it.statut === "proposer") {
-      c.appendChild(el("p", { classe: "discret", texte: "Rappel n° " + it.niveau + ", envoi le " + it.envoi + " à " + it.a }));
+    it.factures.forEach(function (f) {
+      c.appendChild(el("p", { classe: "discret", texte: "Facture " + f.no + " du " + (f.date || "?") + " : " + f.solde +
+        ", " + f.age + " jours de retard, " + f.rappels + " rappel" + (f.rappels > 1 ? "s" : "") + " déjà" }));
+    });
+    if (it.statut === "proposer" || it.statut === "vladimir") {
+      c.appendChild(el("p", { classe: "discret", texte: "Rappel n° " + it.niveau + ", envoi le " + it.envoi + " à " + it.a +
+        (it.statut === "vladimir" ? " (par Vladimir, de sa boîte)" : "") }));
       var det = el("details", {});
       det.appendChild(el("summary", { classe: "discret", texte: "Voir le courriel" }));
       det.appendChild(el("p", { classe: "rec", texte: it.salutation }));
@@ -272,7 +277,7 @@
     if (avis && avis.texte) noeuds.push(message(avis.texte, avis.classe));
     if (e.erreur) noeuds.push(message("Dernier essai : " + e.erreur, "err"));
     if (!e.modifiable && e.fin) noeuds.push(message(e.fin, "ok"));
-    ["proposer", "payee", "signaler", "sans_courriel", "sans_pdf", "bloque"].forEach(function (s) {
+    ["proposer", "vladimir", "signaler", "payee", "sans_courriel", "sans_pdf", "mise_en_demeure", "bloque"].forEach(function (s) {
       var liste = (e.items || []).filter(function (it) { return it.statut === s; });
       if (!liste.length) return;
       noeuds.push(el("p", { classe: "q-texte", texte: TITRES_RAPPELS[s] + " (" + liste.length + ")" }));
@@ -280,11 +285,12 @@
     });
     if (e.modifiable) {
       noeuds.push(el("div", { classe: "pied" }, [
-        el("button", { classe: "recommande", texte: "Approuver les rappels cochés",
+        el("button", { classe: "recommande", texte: "Approuver ce qui est coché",
           clic: function () {
             var ids = Array.prototype.map.call(document.querySelectorAll("input[type=checkbox][data-id]:checked"),
                                                 function (x) { return x.getAttribute("data-id"); });
-            if (!ids.length) return afficher([message("Aucun rappel coché.", "err"),
+            var aDecider = (e.items || []).some(function (it) { return it.statut === "signaler"; });
+            if (!ids.length && !aDecider) return afficher([message("Rien n'est coché.", "err"),
               el("button", { classe: "lien", texte: "Revenir au lot", clic: function () { rafraichirRappels(tour); } })]);
             repondreRappels("approuver", ids);
           } }),
