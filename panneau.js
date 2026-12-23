@@ -75,7 +75,8 @@
         return;
       }
       courant = { url: info.url.replace(/\/+$/, ""), code: info.code, jeton: info.jeton,
-                  type: (info.type === "classement" || info.type === "rappels" || info.type === "relances") ? info.type : "revue" };
+                  type: (info.type === "classement" || info.type === "rappels" || info.type === "relances" ||
+                         info.type === "depot") ? info.type : "revue" };
       rafraichir(monTour);
     });
   }
@@ -189,6 +190,180 @@
     noeuds.push(el("p", { classe: "discret",
                           texte: "« Pas un client » : plus aucune question sur cet interlocuteur. " +
                                  "« Ignorer » : rien n'est classé ni appris." }));
+    afficher(noeuds);
+  }
+
+  // ── Question « Où ranger ces fichiers? » (question_depot.py, 2026-12-23) ─────
+  function rafraichirDepot(monTour, avis) {
+    appel("/gcq/v1/depot/etat", "POST", { code: courant.code, jeton: courant.jeton })
+      .then(function (r) {
+        if (monTour !== tour) return;
+        if (r.statut === 200) {
+          dessinerDepot(r.json, avis);
+          if (r.json.etat === "a_ranger") suivreDepot(monTour, 0);
+          return;
+        }
+        if (r.statut === 404) {
+          afficher([el("p", { classe: "discret", texte: "Cette question est close ou a été retirée." })]);
+          return;
+        }
+        afficher([message((r.json && r.json.erreur) || ("Erreur " + r.statut), "err")]);
+      }, function () {
+        if (monTour !== tour) return;
+        afficher([message("L'agent qui a posé cette question n'est pas joignable " +
+                          "(poste éteint ou agent arrêté). Réessaie plus tard.", "err"),
+                  el("button", { classe: "lien", texte: "Réessayer", clic: charger })]);
+      })
+      .catch(function (e) { inattendu(monTour, e); });
+  }
+
+  // Après le choix : on suit le rangement (passage de l'agent, aux 2 minutes).
+  function suivreDepot(monTour, n) {
+    if (monTour !== tour) return;
+    if (n > 180) {      // 15 minutes : le passage de l'agent a pris du retard
+      afficher([message("Le rangement n'est pas encore confirmé. Rouvre ce volet dans quelques minutes.", "err")]);
+      return;
+    }
+    setTimeout(function () {
+      if (monTour !== tour) return;
+      appel("/gcq/v1/depot/etat", "POST", { code: courant.code, jeton: courant.jeton })
+        .then(function (r) {
+          if (monTour !== tour) return;
+          if (r.statut !== 200) {
+            afficher([message((r.json && r.json.erreur) || ("Erreur " + r.statut), "err")]);
+            return;
+          }
+          if (r.json.etat === "a_ranger") return suivreDepot(monTour, n + 1);
+          dessinerDepot(r.json, null);
+        }, function () { suivreDepot(monTour, n + 1); })
+        .catch(function (e) { inattendu(monTour, e); });
+    }, 5000);
+  }
+
+  function repondreDepot(corps) {
+    var monTour = tour;
+    Array.prototype.forEach.call(document.querySelectorAll("button, input"), function (b) { b.disabled = true; });
+    afficher([el("h1", { texte: "Où ranger ces fichiers?" }), message("Enregistrement…", "ok")]);
+    corps.code = courant.code;
+    corps.jeton = courant.jeton;
+    corps.qui = qui;
+    appel("/gcq/v1/depot/repondre", "POST", corps)
+      .then(function (r) {
+        if (monTour !== tour) return;
+        var j = r.json || {};
+        if (j.etat) {
+          dessinerDepot(j.etat, { texte: j.message, classe: j.ok ? "ok" : "err" });
+          if (j.ok && j.etat.etat === "a_ranger") suivreDepot(monTour, 0);
+          return;
+        }
+        afficher([message(j.erreur || j.message || ("Erreur " + r.statut), "err"),
+                  el("button", { classe: "lien", texte: "Revenir à la question",
+                                 clic: function () { rafraichirDepot(tour); } })]);
+      }, function () {
+        if (monTour !== tour) return;
+        afficher([message("Réponse non transmise : l'agent n'est pas joignable. Réessaie plus tard.", "err"),
+                  el("button", { classe: "lien", texte: "Réessayer", clic: charger })]);
+      })
+      .catch(function (e) { inattendu(monTour, e); });
+  }
+
+  // « Parcourir » : chercher le client, puis descendre dans ses dossiers, niveau par niveau.
+  function blocParcourir() {
+    var bloc = el("div", { classe: "precision", hidden: "hidden" });
+    var zone = el("input", { type: "search", placeholder: "Nom du client", "aria-label": "Nom du client" });
+    var vue = el("div", {});
+    var minuterie = null;
+
+    function vider() { while (vue.firstChild) vue.removeChild(vue.firstChild); }
+
+    function niveau(chemin, texte) {
+      var monTour = tour;
+      appel("/gcq/v1/depot/parcourir", "POST",
+            { code: courant.code, jeton: courant.jeton, chemin: chemin || "", texte: texte || "" })
+        .then(function (r) {
+          if (monTour !== tour) return;
+          vider();
+          var j = r.json || {};
+          if (r.statut !== 200) { vue.appendChild(message(j.erreur || ("Erreur " + r.statut), "err")); return; }
+          if (j.chemin) {
+            zone.hidden = true;
+            // Fil d'Ariane : chaque niveau est cliquable ; « Clients » revient à la recherche.
+            var fil = el("p", { classe: "discret" });
+            fil.appendChild(el("button", { classe: "lien", texte: "Clients",
+              clic: function () {
+                zone.hidden = false; vider(); zone.focus();
+                if (zone.value.trim().length >= 2) niveau("", zone.value.trim());
+              } }));
+            (j.fil || []).forEach(function (f) {
+              fil.appendChild(document.createTextNode(" › "));
+              fil.appendChild(el("button", { classe: "lien", texte: f.nom, clic: function () { niveau(f.chemin); } }));
+            });
+            vue.appendChild(fil);
+            var fils = j.fil || [];
+            var ici = fils.length ? fils[fils.length - 1].nom : j.chemin;
+            vue.appendChild(el("button", { classe: "recommande", texte: "Ranger dans « " + ici + " »",
+              clic: function () { repondreDepot({ choix: "dossier", chemin: j.chemin }); } }));
+          }
+          var liste = j.dossiers || [];
+          if (!liste.length) vue.appendChild(el("p", { classe: "discret",
+            texte: j.chemin ? "Aucun sous-dossier." : "Aucun client trouvé." }));
+          liste.forEach(function (d) {
+            vue.appendChild(el("button", { texte: "📁 " + d.nom, clic: function () { niveau(d.chemin); } }));
+          });
+        }, function () { /* agent injoignable : on laisse tel quel */ });
+    }
+
+    zone.addEventListener("input", function () {
+      clearTimeout(minuterie);
+      var t = zone.value.trim();
+      if (t.length < 2) { vider(); return; }
+      minuterie = setTimeout(function () { niveau("", t); }, 300);
+    });
+    bloc.appendChild(zone);
+    bloc.appendChild(vue);
+    return { bloc: bloc, ouvrir: function (chemin) {
+      bloc.hidden = false;
+      if (chemin) niveau(chemin); else zone.focus();
+    } };
+  }
+
+  function dessinerDepot(e, avis) {
+    var noeuds = [el("h1", { texte: "Où ranger ces fichiers?" }),
+                  el("p", { classe: "discret", texte: e.sujet || "" })];
+    if (avis && avis.texte && (e.modifiable || avis.classe === "err")) noeuds.push(message(avis.texte, avis.classe));
+    if (e.dernier_refus && !(avis && avis.classe === "err")) {
+      noeuds.push(message("Dernier essai non abouti : " + e.dernier_refus, "err"));
+    }
+    var f = e.fichiers || [];
+    noeuds.push(el("p", { classe: "q-texte", texte: f.length + (e.autres_fichiers ? " + " + e.autres_fichiers : "") +
+                          " fichier(s) reçu(s) par " + (e.plateforme || "la plateforme") }));
+    f.forEach(function (n) { noeuds.push(el("p", { classe: "discret", texte: "• " + n })); });
+    if (e.autres_fichiers) noeuds.push(el("p", { classe: "discret", texte: "… et " + e.autres_fichiers + " autre(s)" }));
+    if (!e.modifiable) {
+      noeuds.push(message(e.fin || "Question close.", e.etat === "a_ranger" ? "ok" : "ok"));
+      return afficher(noeuds);
+    }
+    noeuds.push(el("p", { texte: "Je ne les ai pas rangés seul, faute de certitude sur le client. " +
+                                 "Choisis le dossier : je les y copie sans rien écraser, et je m'en " +
+                                 "souviendrai pour les prochains envois de ce portail sous ce sujet." }));
+    if (e.raison) noeuds.push(el("p", { classe: "discret", texte: "Mon hésitation : " + e.raison }));
+    var parcours = blocParcourir();
+    (e.candidats || []).forEach(function (c, i) {
+      noeuds.push(el("button", { classe: i === 0 ? "recommande" : "", texte: c.nom,
+        clic: function () { repondreDepot({ choix: "dossier", chemin: c.chemin }); } }));
+      var ligne = el("p", { classe: "discret", texte: c.raison + " · " });
+      ligne.appendChild(el("button", { classe: "lien", texte: "un sous-dossier?",
+        clic: function () { parcours.ouvrir(c.chemin); } }));
+      noeuds.push(ligne);
+    });
+    var ouvrir = el("button", { classe: "lien", texte: "Parcourir les dossiers…",
+      clic: function () { ouvrir.hidden = true; parcours.ouvrir(""); } });
+    noeuds.push(el("div", { classe: "rangee-liens" }, [ouvrir]));
+    noeuds.push(parcours.bloc);
+    noeuds.push(el("div", { classe: "pied" }, [
+      el("button", { texte: "Je m'en occupe", clic: function () { repondreDepot({ choix: "ignorer" }); } })]));
+    noeuds.push(el("p", { classe: "discret",
+                          texte: "« Je m'en occupe » : les fichiers restent dans la copie temporaire (lien dans le bandeau du courriel)." }));
     afficher(noeuds);
   }
 
@@ -458,6 +633,7 @@
     if (courant.type === "classement") return rafraichirClassement(monTour, avis);
     if (courant.type === "rappels") return rafraichirRappels(monTour, avis);
     if (courant.type === "relances") return rafraichirRelances(monTour, avis);
+    if (courant.type === "depot") return rafraichirDepot(monTour, avis);
     appel("/gcq/v1/etat", "POST", { code: courant.code, jeton: courant.jeton })
       .then(function (r) {
         if (monTour !== tour) return;
